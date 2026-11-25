@@ -21,12 +21,13 @@ pub fn generate_random_number_command() -> Buffer {
 pub fn create_primary_command() -> Buffer {
     let mut body = Buffer::new();
 
-    body.add_u32(&U32::new(TPM_CC_CREATE_PRIMARY));
-    body.add_u32(&U32::new(TPM_RH_OWNER));
+    let handles = vec![TPM_RH_OWNER];
 
     // TPMS_SENSITIVE_CREATE: empty userAuth and sensitive data.
-    body.add_tpmb2(&Vec::new());
-    body.add_tpmb2(&Vec::new());
+    let mut sensitive = Buffer::new();
+    sensitive.add_tpmb2(&Vec::new());
+    sensitive.add_tpmb2(&Vec::new());
+    body.add_tpmb2(sensitive.get_self_buffer());
 
     // TPMT_PUBLIC for a restricted, decrypting RSA primary storage object.
     let mut public = Buffer::new();
@@ -41,23 +42,24 @@ pub fn create_primary_command() -> Buffer {
     public.add_u16(&U16::new(2048));
     public.add_u32(&U32::new(0));
     public.add_tpmb2(&Vec::new());
+
     body.add_tpmb2(public.get_self_buffer());
 
     // No outside information and no PCR selection.
     body.add_tpmb2(&Vec::new());
     body.add_u32(&U32::new(0));
 
-    generate_command_sessions(body, vec![PASSWORD_SESSION])
+    generate_command_sessions(body, &handles, TPM_CC_CREATE_PRIMARY)
 }
 
 pub fn create_sealed_command(parent_handle: u32, data: &[u8]) -> Buffer {
     let mut body = Buffer::new();
-    body.add_u32(&U32::new(TPM_CC_CREATE));
-    body.add_u32(&U32::new(parent_handle));
+    let handles = vec![parent_handle];
 
-    // Empty authorization and the data to be sealed.
-    body.add_tpmb2(&Vec::new());
-    body.add_tpmb2(&data.to_vec());
+    let mut sensitive = Buffer::new();
+    sensitive.add_tpmb2(&Vec::new());
+    sensitive.add_tpmb2(&data.to_vec());
+    body.add_tpmb2(sensitive.get_self_buffer());
 
     // TPMT_PUBLIC for a keyed-hash sealed-data object.
     let mut public = Buffer::new();
@@ -71,30 +73,22 @@ pub fn create_sealed_command(parent_handle: u32, data: &[u8]) -> Buffer {
 
     body.add_tpmb2(&Vec::new());
     body.add_u32(&U32::new(0));
-    generate_command_sessions(body, vec![PASSWORD_SESSION])
+    generate_command_sessions(body, &handles, TPM_CC_CREATE)
 }
 
 pub fn load_command(parent_handle: u32, private: &[u8], public: &[u8]) -> Buffer {
     let mut body = Buffer::new();
-    body.add_u32(&U32::new(TPM_CC_LOAD));
-    body.add_u32(&U32::new(parent_handle));
+    let handles = vec![parent_handle];
     body.add_tpmb2(&private.to_vec());
     body.add_tpmb2(&public.to_vec());
-    generate_command_sessions(body, vec![PASSWORD_SESSION])
+    generate_command_sessions(body, &handles, TPM_CC_LOAD)
 }
 
 pub fn unseal_command(object_handle: u32) -> Buffer {
     let mut body = Buffer::new();
     body.add_u32(&U32::new(TPM_CC_UNSEAL));
-    body.add_u32(&U32::new(object_handle));
-    generate_command_sessions(body, vec![PASSWORD_SESSION])
-}
-
-pub fn flush_context_command(object_handle: u32) -> Buffer {
-    let mut body = Buffer::new();
-    body.add_u32(&U32::new(TPM_CC_FLUSH_CONTEXT));
-    body.add_u32(&U32::new(object_handle));
-    generate_command_no_sessions(body)
+    let handles = vec![object_handle];
+    generate_command_sessions(body, &handles, TPM_CC_UNSEAL)
 }
 
 fn generate_command_no_sessions(body: Buffer) -> Buffer {
@@ -113,21 +107,31 @@ fn generate_command_no_sessions(body: Buffer) -> Buffer {
     return command;
 }
 
-fn generate_command_sessions(body: Buffer, sessions: Vec<Session>) -> Buffer {
-    let mut auth_area = Buffer::new();
-
-    for session in sessions {
-        auth_area.add_buffer(session.parse_to_buffer().get_self_buffer());
+fn generate_command_sessions(body: Buffer, auth_handles: &[u32], command_code: u32) -> Buffer {
+    let mut handle_area: Buffer = Buffer::new();
+    for handle in auth_handles {
+        handle_area.add_u32(&U32::new(*handle));
     }
+
+
+    let mut auth_area: Buffer = Buffer::new();
+    for _ in auth_handles {
+        auth_area.add_buffer(PASSWORD_SESSION.parse_to_buffer().get_self_buffer());
+    }
+
+    let total = 2 + 4 + 4
+        + handle_area.get_length()
+        + 4 + auth_area.get_length()
+        + body.get_length();
 
     let mut command = Buffer::new();
     command.add_u16(&U16::new(TPM_SESSIONS_HEADER));
-    command.add_u32(&U32::new(
-        (6 + body.get_length() + 4 + auth_area.get_length()) as u32,
-    ));
-    command.add_buffer(body.get_self_buffer());
+    command.add_u32(&U32::new(total as u32));
+    command.add_u32(&U32::new(command_code));
+    command.add_buffer(handle_area.get_self_buffer());
     command.add_u32(&U32::new(auth_area.get_length() as u32));
     command.add_buffer(auth_area.get_self_buffer());
+    command.add_buffer(body.get_self_buffer());    
 
     return command;
 }
@@ -135,7 +139,7 @@ fn generate_command_sessions(body: Buffer, sessions: Vec<Session>) -> Buffer {
 #[cfg(test)]
 mod tests {
     use super::{
-        create_primary_command, create_sealed_command, flush_context_command, load_command,
+        create_primary_command, create_sealed_command, load_command,
         unseal_command,
     };
 
@@ -174,9 +178,4 @@ mod tests {
         assert_eq!(&unseal[6..10], &[0x00, 0x00, 0x01, 0x5e]);
     }
 
-    #[test]
-    fn flush_context_command_has_expected_code() {
-        let command = flush_context_command(0x80000001).get_self_buffer().to_vec();
-        assert_eq!(&command[6..10], &[0x00, 0x00, 0x01, 0x65]);
-    }
 }
