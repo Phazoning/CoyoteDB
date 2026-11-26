@@ -91,14 +91,14 @@ impl TPM {
         }
     }
 
-    fn execute(&mut self, buffer: Buffer) -> Result<Buffer, CustomError> {
-        return self.platform.execute_command(buffer, WaitTimes::Short);
+    fn execute(&mut self, buffer: Buffer, wait_time: WaitTimes) -> Result<Buffer, CustomError> {
+        return self.platform.execute_command(buffer, wait_time);
     }
 
     pub fn generate_random_number(&mut self) -> Result<Buffer, CustomError> {
         let command = c_func::generate_random_number_command();
 
-        let response = self.execute(command);
+        let response = self.execute(command, WaitTimes::Short);
 
         match response {
             Ok(re) => {
@@ -128,7 +128,7 @@ impl TPM {
     }
 
     pub fn create_primary(&mut self) -> Result<CreatePrimaryResponse, CustomError> {
-        let response = self.execute(c_func::create_primary_command())?;
+        let response = self.execute(c_func::create_primary_command(), WaitTimes::Long)?;
         let mut primary_response = CreatePrimaryResponse::new();
         primary_response.parse_response(response.get_self_buffer())?;
 
@@ -146,7 +146,7 @@ impl TPM {
         parent_handle: u32,
         data: &[u8],
     ) -> Result<CreateSealedResponse, CustomError> {
-        let response = self.execute(c_func::create_sealed_command(parent_handle, data))?;
+        let response = self.execute(c_func::create_sealed_command(parent_handle, data), WaitTimes::Long)?;
         let mut sealed_response = CreateSealedResponse::new();
         sealed_response.parse_response(response.get_self_buffer())?;
         match sealed_response.get_return_code() {
@@ -161,7 +161,7 @@ impl TPM {
         private: &[u8],
         public: &[u8],
     ) -> Result<LoadResponse, CustomError> {
-        let response = self.execute(c_func::load_command(parent_handle, private, public))?;
+        let response = self.execute(c_func::load_command(parent_handle, private, public), WaitTimes::Long)?;
         let mut load_response = LoadResponse::new();
         load_response.parse_response(response.get_self_buffer())?;
         match load_response.get_return_code() {
@@ -171,7 +171,7 @@ impl TPM {
     }
 
     pub fn unseal(&mut self, object_handle: u32) -> Result<Vec<u8>, CustomError> {
-        let response = self.execute(c_func::unseal_command(object_handle))?;
+        let response = self.execute(c_func::unseal_command(object_handle), WaitTimes::Long)?;
         let mut unseal_response = UnsealResponse::new();
         unseal_response.parse_response(response.get_self_buffer())?;
         match unseal_response.get_return_code() {
@@ -180,21 +180,6 @@ impl TPM {
         }
     }
 
-    pub fn flush_context(&mut self, object_handle: u32) -> Result<(), CustomError> {
-        let response = self.execute(c_func::flush_context_command(object_handle))?;
-        if response.get_self_buffer().len() < 10 {
-            return Err(CustomError {
-                err_type: ErrorType::TPMError,
-                err_content: "TPM FlushContext response is too short".to_string(),
-            });
-        }
-        let return_code =
-            super::aux_functions::parse_return_code(response.get_self_buffer()[6..10].to_vec());
-        match return_code {
-            ReturnCode::Success => Ok(()),
-            return_code => Err(tpm_error(return_code)),
-        }
-    }
 }
 
 fn tpm_error(return_code: ReturnCode) -> CustomError {
