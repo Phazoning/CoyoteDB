@@ -61,7 +61,7 @@ impl LinuxTPM {
         Ok(Buffer::from_vec(response[..n].to_vec()))
     }
     fn new() -> Result<Self, CustomError> {
-        let device_file = OpenOptions::new().read(true).write(true).open("/dev/tpm0");
+        let device_file = OpenOptions::new().read(true).write(true).open("/dev/tpmrm0");
 
         match device_file {
             Ok(file) => Ok(LinuxTPM { device: file }),

@@ -85,10 +85,8 @@ pub fn load_command(parent_handle: u32, private: &[u8], public: &[u8]) -> Buffer
 }
 
 pub fn unseal_command(object_handle: u32) -> Buffer {
-    let mut body = Buffer::new();
-    body.add_u32(&U32::new(TPM_CC_UNSEAL));
     let handles = vec![object_handle];
-    generate_command_sessions(body, &handles, TPM_CC_UNSEAL)
+    generate_command_sessions(Buffer::new(), &handles, TPM_CC_UNSEAL)
 }
 
 fn generate_command_no_sessions(body: Buffer) -> Buffer {
