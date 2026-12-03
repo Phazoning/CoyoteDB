@@ -1,6 +1,7 @@
 mod buffer;
 mod errors;
 mod tpm;
+mod cypto_engine;
 
 fn main() {
     println!("Loading device");
