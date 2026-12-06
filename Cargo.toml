@@ -7,6 +7,7 @@ edition = "2024"
 textnonce = "1.0.0"
 zerocopy = {version="0.8.56", features=["derive"]}
 aes-gcm = "0.11"
+dotenvy = "0.15.7"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = ">= 0.59, <=0.62", features = [

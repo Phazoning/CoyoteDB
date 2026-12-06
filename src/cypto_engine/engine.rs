@@ -13,17 +13,12 @@ pub struct CryptoEngine {
 }
 
 impl CryptoEngine {
-    pub fn new() -> Result<Self, CustomError> {
-        let device= TPM::new();
-
-        let loaded_device = match device {
-            Ok(tpm) => tpm,
-            Err(e) => return Err(e),
-        };
+    pub fn new(tpm: TPM) -> Result<Self, CustomError> {
+        
 
         Ok(CryptoEngine { 
             aes256nonce_len: 12, // AES-GCM standard nonce length
-            tpm_device: loaded_device,
+            tpm_device: tpm,
         })
     }
 
@@ -58,7 +53,8 @@ mod tests {
 
     #[test]
     fn full_cycle_test() {
-        let engine = match CryptoEngine::new() {
+        let tpm = TPM::new().unwrap();
+        let engine = match CryptoEngine::new(tpm) {
             Ok(e) => e,
             Err(e) => {
                 panic!("Failed to initialize CryptoEngine: {}", e.err_content);
