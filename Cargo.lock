@@ -7,7 +7,9 @@ name = "CoyoteDB"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "defer-rs",
  "dotenvy",
+ "map",
  "textnonce",
  "windows",
  "zerocopy",
@@ -131,6 +133,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "defer-rs"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e473484ea59ca2e7347d5d78da70dda8a8d3b625f0d716009da0936a0bd7272"
+dependencies = [
+ "defer-rs-impl",
+]
+
+[[package]]
+name = "defer-rs-impl"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2fd0db9be2c6191aaab2294e9f6390c549f9112cebc6a0a8281c0cfd694523cc"
+dependencies = [
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "dotenvy"
 version = "0.15.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -191,6 +212,12 @@ name = "libc"
 version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+
+[[package]]
+name = "map"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed1fd208f4b5736bacc5bcce8d2ccdcf12209f419b6931b5b46332f1f7ebcb74"
 
 [[package]]
 name = "polyval"

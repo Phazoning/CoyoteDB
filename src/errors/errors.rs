@@ -8,6 +8,10 @@ pub enum ErrorType {
     WrittingError,
     ReadingError,
     TPMError,
+    FileError,
+    FolderError,
+    EnvError,
+    SQLTypeError,
 }
 
 #[derive(Debug)]

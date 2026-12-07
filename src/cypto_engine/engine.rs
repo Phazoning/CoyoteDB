@@ -4,21 +4,19 @@ use aes_gcm::{
     Aes256Gcm, Error, Nonce,
 };
 
-use crate::tpm::TPM;
 use crate::errors::errors::CustomError;
 
 pub struct CryptoEngine {
     aes256nonce_len: usize,
-    tpm_device: TPM,
 }
 
 impl CryptoEngine {
-    pub fn new(tpm: TPM) -> Result<Self, CustomError> {
+    pub fn new() -> Result<Self, CustomError> {
         
 
         Ok(CryptoEngine { 
             aes256nonce_len: 12, // AES-GCM standard nonce length
-            tpm_device: tpm,
+            
         })
     }
 
@@ -53,8 +51,7 @@ mod tests {
 
     #[test]
     fn full_cycle_test() {
-        let tpm = TPM::new().unwrap();
-        let engine = match CryptoEngine::new(tpm) {
+        let engine = match CryptoEngine::new() {
             Ok(e) => e,
             Err(e) => {
                 panic!("Failed to initialize CryptoEngine: {}", e.err_content);
