@@ -11,7 +11,10 @@ pub enum ErrorType {
     FileError,
     FolderError,
     EnvError,
+    TableNotFoundError,
+    TableKeyNotfoundError,
     SQLTypeError,
+    ParsingCryptoKeyError
 }
 
 #[derive(Debug)]

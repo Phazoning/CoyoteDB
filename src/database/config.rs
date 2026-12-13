@@ -1,9 +1,10 @@
+use super::structs::Table;
 use crate::tpm::TPM;
 use crate::cypto_engine::engine::CryptoEngine;
 use crate::buffer::buffer::Buffer;
 use crate::errors::errors::{CustomError, ErrorType};
 use std::env;
-use std::fs;
+use std::fs::{File, read, create_dir_all, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 pub struct DatabaseConfig {
     database_path: String,
     tables: String,
-    keys_path: String,
+    key_ref: String,
     database_keys: HashMap<String, Buffer>,
     crypto_engine: CryptoEngine,
     tpm: TPM,
@@ -106,11 +107,12 @@ impl DatabaseConfig {
             Err(e) => {return Err(e)}
         };
 
+
         let mut ret = DatabaseConfig {
             database_path: db_path,
             database_keys: HashMap::new(),
             tables: tables_path,
-            keys_path: db_keys_path,
+            key_ref: db_keys_path,
             tpm: tpm,
             crypto_engine: engine,
         };
@@ -125,7 +127,7 @@ impl DatabaseConfig {
     }
 
     fn make_database_folder(path: String) -> Result<(), CustomError>{
-        match fs::File::create(path + "Coyote/") {
+        match File::create(path + "Coyote/") {
             Ok(_) => {
                 return Ok(())
             },
@@ -138,7 +140,7 @@ impl DatabaseConfig {
     fn load_database_keys(&self) -> Result<HashMap<String, Buffer>, CustomError> {
         let mut ret: HashMap<String, Buffer> = HashMap::new();
 
-        let mut keyfile = match fs::read(&self.keys_path) {
+        let mut keyfile = match read(&self.key_ref) {
             Ok(contents) => contents,
             Err(e) => {
                 return Err(CustomError { err_type: ErrorType::FileError, err_content: e.to_string() })
@@ -163,7 +165,7 @@ impl DatabaseConfig {
     }
 
     fn make_database_keys_file(path: String) -> Result<(), CustomError> {
-        fs::File::create(path + ".keyFile")
+        File::create(path + ".keyFile")
             .map(|_| ())
             .map_err(|e| CustomError {
                 err_type: ErrorType::FileError,
@@ -173,7 +175,7 @@ impl DatabaseConfig {
     }
 
     fn make_database_tables_folder(path: String) -> Result<(), CustomError> {
-        match fs::create_dir_all(path) {
+        match create_dir_all(path) {
             Ok(e) => {
                 Ok(e)
             },
@@ -217,10 +219,10 @@ impl DatabaseConfig {
         
         self.database_keys.insert(name.clone(), Buffer::from_vec(sealed_key.get_self_buffer().clone()));
 
-        let mut keyfile = match fs::OpenOptions::new()
+        let mut keyfile = match OpenOptions::new()
             .write(true)
             .append(true)
-            .open(&self.keys_path) {
+            .open(&self.key_ref) {
                 Ok(file) => file,
                 Err(e) => {
                     return Err(CustomError{
@@ -267,7 +269,7 @@ impl DatabaseConfig {
 
     pub fn remove_key(&mut self, name_to_remove: String) -> Result<(), CustomError> {
         
-        let mut keyfile = match fs::read(&self.keys_path) {
+        let mut keyfile = match read(&self.key_ref) {
             Ok(contents) => contents,
             Err(e) => {
                 return Err(CustomError { err_type:ErrorType::FileError, err_content: e.to_string() })
@@ -297,10 +299,10 @@ impl DatabaseConfig {
             lesser_index += key_len + 2;
         }
 
-        let mut keyfile_writer = match fs::OpenOptions::new()
+        let mut keyfile_writer = match OpenOptions::new()
             .write(true)
             .truncate(true)
-            .open(&self.keys_path) {
+            .open(&self.key_ref) {
                 Ok(file) => file,
                 Err(e) => {
                     return Err(
@@ -325,15 +327,34 @@ impl DatabaseConfig {
     pub fn get_tables_path(&self) -> String {
         return self.tables.clone()
     }
+
+    pub fn get_table<'a>(&'a self, name: String) -> Result<Table<'a>, CustomError> {
+        
+        let key = match &self.database_keys.get(&name){
+            Some(key) => key.get_self_buffer(),
+            _ => return Err(CustomError { err_type: ErrorType::TableKeyNotfoundError, err_content: format!("Unable to get key for table {}", name)})
+        };
+
+        let table_path = format!("{}/{}", self.tables, name);
+
+        if !Path::new(&table_path).is_dir() {
+            return Err(CustomError{err_type: ErrorType::TableNotFoundError, err_content: format!("path to table {} not found", &name)});
+        }
+
+        Table::fetch_table(table_path, key, &self.crypto_engine)
+    }
+
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::fs::{remove_dir_all, remove_file};
+
+use super::*;
     use defer_rs::defer;
 
     fn delete_file(path: &str) {
-        match fs::remove_file(path) {
+        match remove_file(path) {
             Ok(_) => (),
             Err(e) => {
                 println!("Failed to delete file {}: {}", path, e);
@@ -342,7 +363,7 @@ mod tests {
     }
 
     fn delete_folder(path: &str) {
-        match fs::remove_dir_all(path) {
+        match remove_dir_all(path) {
             Ok(_) => (),
             Err(e) => {
                 println!("Failed to delete folder {}: {}", path, e);
