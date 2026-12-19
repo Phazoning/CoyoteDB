@@ -1,4 +1,4 @@
-use std::fs::{read, write, remove_dir_all, read_dir};
+use std::fs::{remove_dir_all, read_dir};
 use crate::errors::errors::{CustomError, ErrorType};
 use crate::sqlstructs::sqlrestrictions::SqlRestriction;
 use crate::cypto_engine::engine::CryptoEngine;
@@ -209,15 +209,7 @@ impl<'a> Table<'a> {
             Err(e) => return Err(e)
         };
 
-        let mut pk_index: usize = 0;
-
-        for c in &self.columns {
-            if c.constraints.contains(&ConstraintType::PrimaryKey) {
-                break;
-            } else {
-                pk_index += 1
-            }
-        }
+        let pk_index = self.columns.iter().position(|c| c.constraints.contains(&ConstraintType::PrimaryKey)).unwrap();
 
         for r in table_rows {
             let c_val = match r.get_column_value(pk_index) {
@@ -285,7 +277,7 @@ mod test {
 
     fn create_sample_columns() -> Vec<Column> {
         let mut c_0_cons: Vec<ConstraintType> = Vec::new();
-        c_0_cons.push(ConstraintType::Nihil);
+        c_0_cons.push(ConstraintType::PrimaryKey);
         let mut c: Vec<Column> = Vec::new();
 
         c.push(Column { name: "test".to_string(), data_type: SqlTypes::UInt8, constraints: c_0_cons});
@@ -320,6 +312,17 @@ mod test {
         let mut ret: Vec<Vec<u8>> = Vec::new();
 
         ret.push(Vec::new());
+        return ret
+    }
+
+    fn create_sample_row_with_pk() -> Vec<Vec<u8>>{
+        let mut ret: Vec<Vec<u8>> = Vec::new();
+
+        let mut field: Vec<u8> = Vec::new();
+        field.push(1 as u8);
+
+        ret.push(field);
+
         return ret
     }
 
@@ -400,9 +403,7 @@ mod test {
         };
 
 
-        let mut n_cols_cons: Vec<ConstraintType> = Vec::new();
-        n_cols_cons.push(ConstraintType::Unique);
-        let n_col = Column::new("additional".to_string(), SqlTypes::UInt8, n_cols_cons);
+        let n_col = create_sample_additional_column();
 
         match t.add_column(n_col) {
             Ok(_) => {},
@@ -595,9 +596,69 @@ mod test {
     }
     
     #[test]
-    fn get_primary_keys_test(){}
+    fn get_primary_keys_test(){
+        let c_eng = CryptoEngine::new();
+        let key = CryptoEngine::generate_key_AES256();
+
+        defer!(remove_dir_all(SAMPLETABLE).unwrap());
+
+        let t = match create_sample_table(&c_eng, &key){
+            Ok(t) => {t},
+            Err(e) => {
+                panic!("Unable to create sample table, {}", e.to_string())
+            }
+        };
+
+        match t.create_row(create_sample_row_with_pk()) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to create sample row, {}", e.err_content)
+            }
+        }
+        
+        match t.get_primary_keys() {
+            Ok(ks) => {
+                if ks[0][0] != 1 as u8 { // only one row, one field, equals to 1 per creation function
+                    panic!("Value {:?} was not the expected 1", ks[0])
+                }
+            },
+            Err(e) => {
+                panic!("Unable to get primary keys, {}", e.err_content)
+            }
+        }
+    }
     
     #[test]
-    fn get_rows_field_test(){}
+    fn get_rows_field_test(){
+        let c_eng = CryptoEngine::new();
+        let key = CryptoEngine::generate_key_AES256();
+
+        defer!(remove_dir_all(SAMPLETABLE).unwrap());
+
+        let t = match create_sample_table(&c_eng, &key){
+            Ok(t) => {t},
+            Err(e) => {
+                panic!("Unable to create sample table, {}", e.to_string())
+            }
+        };
+
+        match t.create_row(create_sample_row_with_pk()) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to create sample row, {}", e.err_content)
+            }
+        }
+        
+        match t.get_rows_field("test".to_string()) {
+            Ok(ks) => {
+                if ks[0][0] != 1 as u8 { // only one row, one field, equals to 1 per creation function
+                    panic!("Value {:?} was not the expected 1", ks[0])
+                }
+            },
+            Err(e) => {
+                panic!("Unable to get primary keys, {}", e.err_content)
+            }
+        }
+    }
 
 }
