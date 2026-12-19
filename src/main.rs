@@ -3,7 +3,7 @@ mod errors;
 mod tpm;
 mod cypto_engine;
 mod database;
-mod sqltypes;
+mod sqlstructs;
 mod sql_engine;
 
 fn main() {

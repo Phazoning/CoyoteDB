@@ -11,10 +11,10 @@ pub struct CryptoEngine {
 }
 
 impl CryptoEngine {
-    pub fn new() -> Result<Self, CustomError> {
-        Ok(CryptoEngine { 
+    pub fn new() -> Self {
+        CryptoEngine { 
             aes256nonce_len: 12, // AES-GCM standard nonce length
-        })
+        }
     }
 
     pub fn encrypt_AES256(&self, key: &Key<Aes256Gcm>, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, Error> {
@@ -60,12 +60,7 @@ mod tests {
     
     #[test]
     fn full_cycle_test() {
-        let engine = match CryptoEngine::new() {
-            Ok(e) => e,
-            Err(e) => {
-                panic!("Failed to initialize CryptoEngine: {}", e.err_content);
-            }
-        };
+        let engine = CryptoEngine::new();
         let key = Key::<Aes256Gcm>::generate();
 
         let plaintext = b"Hello, world!";

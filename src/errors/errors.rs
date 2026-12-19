@@ -14,7 +14,10 @@ pub enum ErrorType {
     TableNotFoundError,
     TableKeyNotfoundError,
     SQLTypeError,
-    ParsingCryptoKeyError
+    ParsingCryptoKeyError,
+    IndexOutOfRange,
+    TagNotAllowed,
+    NoConstraintsSetError
 }
 
 #[derive(Debug)]

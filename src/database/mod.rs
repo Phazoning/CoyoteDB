@@ -1,3 +1,5 @@
 mod config;
-mod structs;
+pub mod structs;
 pub mod engine;
+pub mod row;
+pub mod table;

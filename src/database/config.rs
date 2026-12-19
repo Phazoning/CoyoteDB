@@ -1,10 +1,12 @@
-use super::structs::Table;
+use super::structs::{Column, ConstraintType};
+use super::table::Table;
+use crate::sqlstructs::sqltypes::SqlTypes;
 use crate::tpm::TPM;
 use crate::cypto_engine::engine::CryptoEngine;
 use crate::buffer::buffer::Buffer;
 use crate::errors::errors::{CustomError, ErrorType};
 use std::env;
-use std::fs::{File, read, create_dir_all, OpenOptions};
+use std::fs::{File, OpenOptions, create_dir_all, read, remove_dir_all, create_dir};
 use std::io::Write;
 use std::path::Path;
 use std::collections::HashMap;
@@ -66,7 +68,7 @@ impl DatabaseConfig {
             }
         };
 
-        let tables_path = db_path.clone() + "/tables";
+        let tables_path = db_path.clone() + "/tables/";
 
         //checks if the database folder exists. If not, and the path is valid, it creates it, else it returns an error
         match Path::new(&db_path).exists() {
@@ -98,14 +100,11 @@ impl DatabaseConfig {
             true => (),
             false => {
                 println!("Database tables folder does not exist, creating a new one");
-                Self::make_database_tables_folder(tables_path.clone() + "/tables")?;
+                Self::make_database_tables_folder(tables_path.clone())?;
             }
         }
 
-        let engine = match CryptoEngine::new() {
-            Ok(engine) => {engine}
-            Err(e) => {return Err(e)}
-        };
+        let engine = CryptoEngine::new();
 
 
         let mut ret = DatabaseConfig {
@@ -215,9 +214,9 @@ impl DatabaseConfig {
         Ok(())
     }
 
-    pub fn add_key(&mut self, name: String, sealed_key: Buffer) -> Result<(), CustomError> {
+    fn add_key(&mut self, name: String, sealed_key: u32) -> Result<(), CustomError> {
         
-        self.database_keys.insert(name.clone(), Buffer::from_vec(sealed_key.get_self_buffer().clone()));
+        self.database_keys.insert(name.clone(), Buffer::from_vec(sealed_key.to_be_bytes().to_vec()));
 
         let mut keyfile = match OpenOptions::new()
             .write(true)
@@ -234,8 +233,8 @@ impl DatabaseConfig {
 
         let name_bytes = name.as_bytes();
         let name_len = name_bytes.len() as u16;
-        let key_bytes = sealed_key;
-        let key_len = key_bytes.get_length() as u16;
+        let key_bytes = u32::to_be_bytes(sealed_key);
+        let key_len: i16 = 0x04;
 
 
         match keyfile.write_all(&name_len.to_be_bytes()) {
@@ -257,7 +256,7 @@ impl DatabaseConfig {
                 return Err(CustomError { err_type:ErrorType::FileError, err_content: e.to_string() })
             }
         };
-        match keyfile.write_all(&key_bytes.get_self_buffer()) {
+        match keyfile.write_all(&key_bytes) {
             Ok(_) => {},
             Err(e) => {
                 return Err(CustomError { err_type:ErrorType::FileError, err_content: e.to_string() })
@@ -267,7 +266,7 @@ impl DatabaseConfig {
         self.load_keys_from_references()
     }
 
-    pub fn remove_key(&mut self, name_to_remove: String) -> Result<(), CustomError> {
+    fn remove_key(&mut self, name_to_remove: String) -> Result<(), CustomError> {
         
         let mut keyfile = match read(&self.key_ref) {
             Ok(contents) => contents,
@@ -344,38 +343,160 @@ impl DatabaseConfig {
         Table::fetch_table(table_path, key, &self.crypto_engine)
     }
 
+    fn create_table(&mut self, name: &str, columns: Vec<Column>) -> Result<(), CustomError> {
+        let key = CryptoEngine::generate_key_AES256();
+
+        //these errors are parsed to CustomError in spite of being CustomErrors themselves in order to give way to TPM module independization
+        let primary_response = match self.tpm.create_primary(){
+            Ok(r) => r,
+            Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
+        };
+
+        let sealed_response = match self.tpm.create_sealed(primary_response.get_object_handle(), &key){
+            Ok(r) => r,
+            Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
+        };
+
+        let loaded_response = match self.tpm.load_sealed(
+            primary_response.get_object_handle(), 
+            &sealed_response.get_private(), 
+            &sealed_response.get_public()
+        ){
+            Ok(r) => r,
+            Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
+        };
+
+        match self.add_key(name.to_string(), loaded_response.get_object_handle()){
+            Ok(_) => {},
+            Err(e) => return Err(e)
+        }
+
+        let table_path = format!("{}{}", self.tables, name);
+
+        match create_dir(&table_path){
+            Ok(_) => {}
+            Err(e) => return Err(CustomError { err_type: ErrorType::FolderError, err_content: e.to_string() }) 
+        }
+
+        let mut table = Table::new_from_values(table_path, &key, &self.crypto_engine, columns);
+
+        match table.write_columns(){
+            Ok(_) => Ok(()),
+            Err(e) => Err(e)
+        }
+    }
+
+    fn delete_table(&mut self, name: &str) -> Result<(), CustomError> {
+        match remove_dir_all(format!("{}{}", &self.tables, name)) {
+            Ok(_) => {},
+            Err(e) => return Err(CustomError { err_type: ErrorType::FolderError, err_content: e.to_string() })
+        }
+
+        match self.remove_key(name.to_string()) {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e)
+        }
+    }
+
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs::{remove_dir_all, remove_file};
+    use std::io::Error;
 
-use super::*;
-    use defer_rs::defer;
+    use super::*;
+    use defer_rs::{defer};
 
-    fn delete_file(path: &str) {
+    fn delete_file(path: &str) -> Result<(), Error> {
         match remove_file(path) {
-            Ok(_) => (),
+            Ok(_) => Ok(()),
             Err(e) => {
                 println!("Failed to delete file {}: {}", path, e);
+                Err(e)
             }
         }
     }
 
-    fn delete_folder(path: &str) {
+    fn delete_folder(path: &str)  -> Result<(), Error> {
         match remove_dir_all(path) {
-            Ok(_) => (),
+            Ok(_) => Ok(()),
             Err(e) => {
                 println!("Failed to delete folder {}: {}", path, e);
+                Err(e)
+            }
+        }
+    }
+
+    fn create_sample_columns() -> Vec<Column> {
+        let mut t_cols_res: Vec<ConstraintType> = Vec::new();
+        t_cols_res.push(ConstraintType::Nihil);
+        let mut t_cols: Vec<Column> = Vec::new();
+        t_cols.push(Column::new("id".to_string(), SqlTypes::UInt8, t_cols_res));
+        
+        return t_cols
+    } 
+
+    #[test]
+    fn test_create_zero_config(){
+        defer!(delete_folder(&"/CoyoteDB/").unwrap());
+
+        let _ = match DatabaseConfig::new_from_env(){
+            Ok(_) => {},
+            Err(e) => {
+                panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
+            }
+        };
+    }
+
+    #[test]
+    fn create_table_test(){
+        defer!(delete_folder("/CoyoteDB/").unwrap());
+
+        let mut cfg = match DatabaseConfig::new_from_env() {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
+            }
+        };
+
+        let t_name = "test_table";
+        let t_cols = create_sample_columns();
+
+        match cfg.create_table(t_name, t_cols) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("create_table failed, error: {}", e.err_content)
             }
         }
     }
 
     #[test]
-    fn test_load_database_keys() {
-        let path = "/tmp/.keyFile";
-        defer! {
-            delete_file(path);
+    fn delete_table_test(){
+        defer!(delete_folder("/CoyoteDB/").unwrap());
+
+        let mut cfg = match DatabaseConfig::new_from_env() {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
+            }
+        };
+
+        let t_name = "test_table";
+        let t_cols= create_sample_columns();
+
+        match cfg.create_table(t_name, t_cols) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("create_table failed, error: {}", e.err_content)
+            }
+        }
+
+        match cfg.delete_table(t_name) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to delete table as-is, {}", e.err_content)
+            }
         }
     }
 }

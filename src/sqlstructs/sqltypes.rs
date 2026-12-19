@@ -12,7 +12,6 @@ pub enum SqlTypes {
     UInt128,
     UInt256,
     Float(u32),
-    Double,
     Bool,
     Char(u32),
     Varchar,
@@ -30,13 +29,12 @@ const TAG_UINT64: u8 = 4;
 const TAG_UINT128: u8 = 5;
 const TAG_UINT256: u8 = 6;
 const TAG_FLOAT: u8 = 7;
-const TAG_DOUBLE: u8 = 8;
-const TAG_BOOL: u8 = 9;
-const TAG_CHAR: u8 = 10;
-const TAG_VARCHAR: u8 = 11;
-const TAG_ISODATE: u8 = 12;
-const TAG_ISODATETIME: u8 = 13;
-const TAG_TIMESTAMP: u8 = 14; 
+const TAG_BOOL: u8 = 8;
+const TAG_CHAR: u8 = 9;
+const TAG_VARCHAR: u8 = 10;
+const TAG_ISODATE: u8 = 11;
+const TAG_ISODATETIME: u8 = 12;
+const TAG_TIMESTAMP: u8 = 13; 
 
 
 impl SqlTypes {
@@ -51,7 +49,6 @@ impl SqlTypes {
             SqlTypes::UInt64 => vec![TAG_UINT64],
             SqlTypes::UInt128 => vec![TAG_UINT128],
             SqlTypes::UInt256 => vec![TAG_UINT256],
-            SqlTypes::Double => vec![TAG_DOUBLE],
             SqlTypes::Bool => vec![TAG_BOOL],
             SqlTypes::Varchar => vec![TAG_VARCHAR],
             SqlTypes::ISODate => vec![TAG_ISODATE],
@@ -75,7 +72,6 @@ impl SqlTypes {
             TAG_UINT64 => SqlTypes::UInt64,
             TAG_UINT128 => SqlTypes::UInt128,
             TAG_UINT256 => SqlTypes::UInt256,
-            TAG_DOUBLE => SqlTypes::Double,
             TAG_BOOL => SqlTypes::Bool,
             TAG_VARCHAR => SqlTypes::Varchar,
             TAG_ISODATE => SqlTypes::ISODate,
@@ -283,25 +279,6 @@ mod tests {
             }
         };
     }
-
-    
-    #[test]
-    fn full_path_option_double() {
-        let option = SqlTypes::Double;
-
-        let serialized = option.serialize();
-
-        match SqlTypes::deserialize(&serialized) {
-            Ok(poss_data) => {
-                assert!(poss_data == option)
-            }
-            Err(e) => {
-                println!("Could not deserialize, {}", e.err_content);
-                panic!()
-            }
-        };
-    }
-
     
     #[test]
     fn full_path_option_bool() {
