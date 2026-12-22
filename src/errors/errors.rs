@@ -8,6 +8,18 @@ pub enum ErrorType {
     WrittingError,
     ReadingError,
     TPMError,
+    FileError,
+    FolderError,
+    EnvError,
+    TableNotFoundError,
+    TableAlreadyExists,
+    TableKeyNotfoundError,
+    TableKeyAlreadyExists,
+    SQLTypeError,
+    ParsingCryptoKeyError,
+    IndexOutOfRange,
+    TagNotAllowed,
+    NoConstraintsSetError,
 }
 
 #[derive(Debug)]

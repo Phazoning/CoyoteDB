@@ -1,7 +1,10 @@
 mod buffer;
 mod errors;
 mod tpm;
-mod cypto_engine;
+mod crypto_engine;
+mod database;
+mod sqlstructs;
+mod sql_engine;
 
 fn main() {
     println!("Loading device");
