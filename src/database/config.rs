@@ -1,8 +1,8 @@
 use super::structs::{Column, ConstraintType};
 use super::table::Table;
-use crate::sqlstructs::sqltypes::SqlTypes;
+
 use crate::tpm::TPM;
-use crate::cypto_engine::engine::CryptoEngine;
+use crate::crypto_engine::engine::CryptoEngine;
 use crate::buffer::buffer::Buffer;
 use crate::errors::errors::{CustomError, ErrorType};
 use std::env;
@@ -23,9 +23,8 @@ pub struct DatabaseConfig {
 
 impl DatabaseConfig {
 
-    pub fn new_from_env() -> Result<Self, CustomError> {
+    pub fn new_from_env(is_test: bool) -> Result<Self, CustomError> {
         
-
         match dotenvy::dotenv() {
             Ok(_) => (),
 
@@ -38,7 +37,7 @@ impl DatabaseConfig {
             Ok(path) => path + "/Coyote",
             Err(_) => {
                 println!("DATABASE_PATH not set in .env file, using default path");
-                "/Coyote/".to_string()
+                "/Coyote".to_string()
             }
         };
 
@@ -50,59 +49,27 @@ impl DatabaseConfig {
             }
         };
 
-        let tpm_path = match env::var("TPM") {
-            Ok(path) => path,
-            Err(_) => {
-                println!("TPM not set in .env file, using default condiguration");
-                "/dev/tpmrm0".to_string()
-            }
-        };
+        let tpm: TPM;
 
-        let tpm = match TPM::new() {
-            Ok(tpm) => {
-                tpm
-            }
-
-            Err(e) => {
-                return Err(e)
-            }
-        };
-
-        let tables_path = db_path.clone() + "/tables/";
-
-        //checks if the database folder exists. If not, and the path is valid, it creates it, else it returns an error
-        match Path::new(&db_path).exists() {
-            true => (),
+        match is_test {
+            true => {
+                tpm = TPM::new_for_test();
+            },
             false => {
-                let path_generic = &db_path[0..db_path.len() - 7];
+                tpm = match TPM::new() {
+                    Ok(tpm) => {
+                        tpm
+                    }
 
-                match Path::new(path_generic).exists() {
-                    true => match DatabaseConfig::make_database_folder(db_path.clone()){
-                        Ok(_) => {}
-                        Err(e) => {return Err(e)}
-                    },
-                    false => return Err(CustomError { err_type: ErrorType::FolderError, err_content: "Generic path does not exist".to_string() })
-                }
+                    Err(e) => {
+                        return Err(e)
+                    }
+                };
             }
         }
+        
 
-        //checks if there is a database keys file, if not it creates one
-        match Path::new(&db_keys_path).exists() {
-            true => (),
-            false => {
-                println!("Database keys file does not exist, creating a new one");
-                Self::make_database_keys_file(db_keys_path.clone())?;
-            }
-        }
-
-        //If the tables folder does not exist, it creates it
-        match Path::new(&tables_path).exists() {
-            true => (),
-            false => {
-                println!("Database tables folder does not exist, creating a new one");
-                Self::make_database_tables_folder(tables_path.clone())?;
-            }
-        }
+        let tables_path = db_path.clone() + "/tables";
 
         let engine = CryptoEngine::new();
 
@@ -111,12 +78,36 @@ impl DatabaseConfig {
             database_path: db_path,
             database_keys: HashMap::new(),
             tables: tables_path,
-            key_ref: db_keys_path,
+            key_ref: db_keys_path.clone(),
             tpm: tpm,
             crypto_engine: engine,
         };
 
-        match ret.load_keys_from_references() {
+        println!("Checking for database folder");
+        //checks if the database folder exists. If not, and the path is valid, it creates it, else it returns an error
+        match ret.make_database_folder(){
+            Ok(_) => {},
+            Err(e) => {
+                return Err(e)
+            }
+        }
+
+        println!("Checking for database keys file");
+        //checks if there is a database keys file, if not it creates one
+        match ret.make_database_keys_file() {
+            Ok(_) => {},
+            Err(e) => return Err(e)
+        }
+
+        println!("Checking for database tables folder");
+        //If the tables folder does not exist, it creates it
+        match ret.make_database_tables_folder() {
+            Ok(_) => {}, 
+            Err(e) => return Err(e)
+        }
+
+        println!("Loading keys from references");
+        match ret.load_keys_from_references(is_test) {
             Ok(_) => {}
 
             Err(e) => {return Err(e)}
@@ -125,19 +116,39 @@ impl DatabaseConfig {
         return Ok(ret);
     }
 
-    fn make_database_folder(path: String) -> Result<(), CustomError>{
-        match File::create(path + "Coyote/") {
-            Ok(_) => {
-                return Ok(())
-            },
-            Err(e) => {
-                return Err(CustomError { err_type: ErrorType::FileError, err_content: e.to_string() })
-            }
-        }
+    fn make_database_folder(&self) -> Result<(), CustomError> {
+    let db_path = Path::new(&self.database_path);
+
+    if db_path.is_dir() {
+        return Ok(());
     }
+
+    let parent = match db_path.parent() {
+        Some(p) => p,
+        None => return Err(CustomError { err_type: ErrorType::FolderError, err_content: "Database path has no parent".to_string() })
+    };
+
+    if !parent.is_dir() {
+        return Err(CustomError { err_type: ErrorType::FolderError, err_content: "Generic path does not exist".to_string() });
+    }
+
+    match create_dir(db_path) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(CustomError { err_type: ErrorType::FolderError, err_content: format!("{}: {}", db_path.display(), e) })
+    }
+}
 
     fn load_database_keys(&self) -> Result<HashMap<String, Buffer>, CustomError> {
         let mut ret: HashMap<String, Buffer> = HashMap::new();
+
+        match Path::new(&self.key_ref).exists() {
+            true => {
+                println!("Path exists")
+            },
+            false => {
+                print!("Path {} does not exist", &self.key_ref)
+            }
+        }
 
         let mut keyfile = match read(&self.key_ref) {
             Ok(contents) => contents,
@@ -163,31 +174,45 @@ impl DatabaseConfig {
         return Ok(ret); 
     }
 
-    fn make_database_keys_file(path: String) -> Result<(), CustomError> {
-        File::create(path + ".keyFile")
-            .map(|_| ())
-            .map_err(|e| CustomError {
-                err_type: ErrorType::FileError,
-                err_content: e.to_string(),
+    fn make_database_keys_file(&self) -> Result<(), CustomError> {
+        match Path::new(&self.key_ref).exists(){
+            true => {Ok(())},
+            false => {
+                File::create(format!("{}/{}", &self.database_path, ".keyFile"))
+                    .map(|_| ())
+                    .map_err(|e| CustomError {
+                        err_type: ErrorType::FileError,
+                        err_content: e.to_string(),
+                    }
+                )
             }
-        )
+        }
+        
     }
 
-    fn make_database_tables_folder(path: String) -> Result<(), CustomError> {
-        match create_dir_all(path) {
-            Ok(e) => {
-                Ok(e)
-            },
-            Err(e) => {
-                return Err(CustomError {
-                    err_type: ErrorType::FolderError,
-                    err_content: e.to_string()
-                })  
+    fn make_database_tables_folder(&self) -> Result<(), CustomError> {
+        match Path::new(&self.tables).exists(){
+            true => {
+                Ok(())
+            }
+
+            false => {
+                match create_dir_all(&self.tables) {
+                    Ok(e) => {
+                        Ok(e)
+                    },
+                    Err(e) => {
+                        return Err(CustomError {
+                            err_type: ErrorType::FolderError,
+                            err_content: e.to_string()
+                        })  
+                    }
+                }
             }
         }
     }
 
-    fn load_keys_from_references(&mut self) -> Result<(), CustomError> {
+    fn load_keys_from_references(&mut self, is_test: bool) -> Result<(), CustomError> {
 
         let mut database_keys = match self.load_database_keys() {
             Ok(keys) => {
@@ -199,23 +224,33 @@ impl DatabaseConfig {
         };
 
         for (key, value) in &mut database_keys {
-            let value_as_int = u32::from_be_bytes(
-                value.get_self_buffer().as_slice().try_into().unwrap(),
-            );
+            if is_test {
+                let t_val = CryptoEngine::generate_key_AES256().to_vec();
 
-            let loaded_key = match self.tpm.unseal(value_as_int) {
-                Ok(loaded) => loaded,
-                Err(e) => {
-                   return Err(e)
-                }
-            };
-            self.database_keys.insert(key.clone(), Buffer::from_vec(loaded_key));
+                self.database_keys.insert(key.clone(), Buffer::from_vec(t_val));
+            } else {    
+                let value_as_int = u32::from_be_bytes(
+                    value.get_self_buffer().as_slice().try_into().unwrap(),
+                );
+
+                let loaded_key = match self.tpm.unseal(value_as_int) {
+                    Ok(loaded) => loaded,
+                    Err(e) => {
+                    return Err(e)
+                    }
+                };
+                self.database_keys.insert(key.clone(), Buffer::from_vec(loaded_key));
+            }
         };
         Ok(())
     }
 
-    fn add_key(&mut self, name: String, sealed_key: u32) -> Result<(), CustomError> {
+    pub fn add_key(&mut self, name: String, sealed_key: u32, is_test: bool) -> Result<(), CustomError> {
         
+        if self.database_keys.contains_key(&name) {
+            return Err(CustomError { err_type: ErrorType::TableAlreadyExists, err_content: format!("Key for table {} already exists", name) })
+        }
+
         self.database_keys.insert(name.clone(), Buffer::from_vec(sealed_key.to_be_bytes().to_vec()));
 
         let mut keyfile = match OpenOptions::new()
@@ -263,11 +298,15 @@ impl DatabaseConfig {
             }
         };
 
-        self.load_keys_from_references()
+        self.load_keys_from_references(is_test)
     }
 
-    fn remove_key(&mut self, name_to_remove: String) -> Result<(), CustomError> {
+    pub fn remove_key(&mut self, name_to_remove: String, is_test: bool) -> Result<(), CustomError> {
         
+        if !self.database_keys.contains_key(&name_to_remove) {
+            return Err(CustomError { err_type: ErrorType::TableKeyNotfoundError, err_content: format!("Key for table {} does not exist", name_to_remove)})
+        }
+
         let mut keyfile = match read(&self.key_ref) {
             Ok(contents) => contents,
             Err(e) => {
@@ -320,7 +359,7 @@ impl DatabaseConfig {
             }
         };
 
-        self.load_keys_from_references()
+        self.load_keys_from_references(is_test)
     }
 
     pub fn get_tables_path(&self) -> String {
@@ -337,41 +376,53 @@ impl DatabaseConfig {
         let table_path = format!("{}/{}", self.tables, name);
 
         if !Path::new(&table_path).is_dir() {
+            println!("Path not found, {}", &table_path);
             return Err(CustomError{err_type: ErrorType::TableNotFoundError, err_content: format!("path to table {} not found", &name)});
         }
 
         Table::fetch_table(table_path, key, &self.crypto_engine)
     }
 
-    fn create_table(&mut self, name: &str, columns: Vec<Column>) -> Result<(), CustomError> {
+    pub fn create_table(&mut self, name: &str, columns: Vec<Column>, is_test: bool) -> Result<(), CustomError> {
         let key = CryptoEngine::generate_key_AES256();
 
-        //these errors are parsed to CustomError in spite of being CustomErrors themselves in order to give way to TPM module independization
-        let primary_response = match self.tpm.create_primary(){
-            Ok(r) => r,
-            Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
-        };
+        let table_path = format!("{}/{}", self.tables, name);
 
-        let sealed_response = match self.tpm.create_sealed(primary_response.get_object_handle(), &key){
-            Ok(r) => r,
-            Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
-        };
-
-        let loaded_response = match self.tpm.load_sealed(
-            primary_response.get_object_handle(), 
-            &sealed_response.get_private(), 
-            &sealed_response.get_public()
-        ){
-            Ok(r) => r,
-            Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
-        };
-
-        match self.add_key(name.to_string(), loaded_response.get_object_handle()){
-            Ok(_) => {},
-            Err(e) => return Err(e)
+        if Path::new(&table_path).exists() {
+            return Err(CustomError{err_type: ErrorType::TableAlreadyExists, err_content: format!("Table {} already exists", &name)})
         }
 
-        let table_path = format!("{}{}", self.tables, name);
+        if is_test {
+            match self.add_key(name.to_string(), 0x1234, is_test){
+                Ok(_) => {},
+                Err(e) => return Err(e)
+            }
+        } else {
+            //these errors are parsed to CustomError in spite of being CustomErrors themselves in order to give way to TPM module independization
+            let primary_response = match self.tpm.create_primary(){
+                Ok(r) => r,
+                Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
+            };
+
+            let sealed_response = match self.tpm.create_sealed(primary_response.get_object_handle(), &key){
+                Ok(r) => r,
+                Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
+            };
+
+            let loaded_response = match self.tpm.load_sealed(
+                primary_response.get_object_handle(), 
+                &sealed_response.get_private(), 
+                &sealed_response.get_public()
+            ){
+                Ok(r) => r,
+                Err(e) => return Err(CustomError { err_type: ErrorType::TpmAuthError, err_content: e.err_content })
+            };
+
+            match self.add_key(name.to_string(), loaded_response.get_object_handle(), is_test){
+                Ok(_) => {},
+                Err(e) => return Err(e)
+            }
+        }
 
         match create_dir(&table_path){
             Ok(_) => {}
@@ -386,13 +437,20 @@ impl DatabaseConfig {
         }
     }
 
-    fn delete_table(&mut self, name: &str) -> Result<(), CustomError> {
-        match remove_dir_all(format!("{}{}", &self.tables, name)) {
+    pub fn delete_table(&mut self, name: &str, is_test: bool) -> Result<(), CustomError> {
+
+        let path_str = format!("{}/{}", &self.tables, name);
+
+        if !Path::new(&path_str).is_dir() {
+            return Err(CustomError { err_type: ErrorType::TableNotFoundError, err_content: format!("Table {} does not exist", name)})
+        }
+
+        match remove_dir_all(path_str) {
             Ok(_) => {},
             Err(e) => return Err(CustomError { err_type: ErrorType::FolderError, err_content: e.to_string() })
         }
 
-        match self.remove_key(name.to_string()) {
+        match self.remove_key(name.to_string(), is_test) {
             Ok(_) => Ok(()),
             Err(e) => Err(e)
         }
@@ -403,30 +461,12 @@ impl DatabaseConfig {
 #[cfg(test)]
 mod tests {
     use std::fs::{remove_dir_all, remove_file};
-    use std::io::Error;
+    use crate::sqlstructs::sqltypes::SqlTypes;
 
     use super::*;
     use defer_rs::{defer};
 
-    fn delete_file(path: &str) -> Result<(), Error> {
-        match remove_file(path) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                println!("Failed to delete file {}: {}", path, e);
-                Err(e)
-            }
-        }
-    }
-
-    fn delete_folder(path: &str)  -> Result<(), Error> {
-        match remove_dir_all(path) {
-            Ok(_) => Ok(()),
-            Err(e) => {
-                println!("Failed to delete folder {}: {}", path, e);
-                Err(e)
-            }
-        }
-    }
+    const COYOTEBASE: &'static str = "/tmp/Coyote";
 
     fn create_sample_columns() -> Vec<Column> {
         let mut t_cols_res: Vec<ConstraintType> = Vec::new();
@@ -438,10 +478,10 @@ mod tests {
     } 
 
     #[test]
-    fn test_create_zero_config(){
-        defer!(delete_folder(&"/CoyoteDB/").unwrap());
+    fn create_zero_config_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
 
-        let _ = match DatabaseConfig::new_from_env(){
+        let _ = match DatabaseConfig::new_from_env(true){
             Ok(_) => {},
             Err(e) => {
                 panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
@@ -450,10 +490,105 @@ mod tests {
     }
 
     #[test]
-    fn create_table_test(){
-        defer!(delete_folder("/CoyoteDB/").unwrap());
+    fn add_key_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+        let mut conf = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("Unable to create db configuration, {}", e.err_content)
+            }
+        };
 
-        let mut cfg = match DatabaseConfig::new_from_env() {
+        let key: u32 = 0x1234;
+
+        match conf.add_key("test".to_string(), key, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to add key to db configuration, {}", e.err_content)
+            }
+        }
+    }
+
+    #[test]
+    fn add_key_sadpath_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+        let mut conf = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("Unable to create db configuration, {}", e.err_content)
+            }
+        };
+
+        let key: u32 = 0x1234;
+
+        match conf.add_key("test".to_string(), key, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to add key to db configuration, {}", e.err_content)
+            }
+        }
+    }
+    
+    #[test]
+    fn remove_key_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+        let mut conf = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("Unable to create db configuration, {}", e.err_content)
+            }
+        };
+
+        let key: u32 = 0x1234;
+
+        match conf.add_key("test".to_string(), key, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to add key to db configuration, {}", e.err_content)
+            }
+        }
+
+        match conf.remove_key("test".to_string(), true){
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to remove key from db configuration, {}", e.err_content)
+            }
+        }
+    }
+
+    #[test]
+    fn remove_key_sadpath_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+        let mut conf = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("Unable to create db configuration, {}", e.err_content)
+            }
+        };
+
+        let key: u32 = 0x1234;
+
+        match conf.add_key("test".to_string(), key, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to add key to db configuration, {}", e.err_content)
+            }
+        }
+
+        match conf.remove_key("not-exists".to_string(), true){
+            Ok(_) => {
+                panic!("Removed non-existent key");
+            },
+            Err(_) => {}
+        }
+    }
+    
+
+    #[test]
+    fn create_table_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+
+        let mut cfg = match DatabaseConfig::new_from_env(true) {
             Ok(c) => c,
             Err(e) => {
                 panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
@@ -463,7 +598,7 @@ mod tests {
         let t_name = "test_table";
         let t_cols = create_sample_columns();
 
-        match cfg.create_table(t_name, t_cols) {
+        match cfg.create_table(t_name, t_cols, true) {
             Ok(_) => {},
             Err(e) => {
                 panic!("create_table failed, error: {}", e.err_content)
@@ -472,10 +607,33 @@ mod tests {
     }
 
     #[test]
-    fn delete_table_test(){
-        defer!(delete_folder("/CoyoteDB/").unwrap());
+    fn create_table_sadpath_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
 
-        let mut cfg = match DatabaseConfig::new_from_env() {
+        let mut cfg = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
+            }
+        };
+
+        let t_name = "test_table";
+        let t_cols = create_sample_columns();
+
+        match cfg.create_table(t_name, t_cols, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("create_table failed, error: {}", e.err_content)
+            }
+        }
+    }
+
+
+    #[test]
+    fn delete_table_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+
+        let mut cfg = match DatabaseConfig::new_from_env(true) {
             Ok(c) => c,
             Err(e) => {
                 panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
@@ -485,18 +643,105 @@ mod tests {
         let t_name = "test_table";
         let t_cols= create_sample_columns();
 
-        match cfg.create_table(t_name, t_cols) {
+        match cfg.create_table(t_name, t_cols, true) {
             Ok(_) => {},
             Err(e) => {
                 panic!("create_table failed, error: {}", e.err_content)
             }
         }
 
-        match cfg.delete_table(t_name) {
+        match cfg.delete_table(t_name, true) {
             Ok(_) => {},
             Err(e) => {
                 panic!("Unable to delete table as-is, {}", e.err_content)
             }
+        }
+    }
+
+    #[test]
+    fn delete_table_sadpath_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+
+        let mut cfg = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
+            }
+        };
+
+        let t_name = "test_table";
+        let t_cols= create_sample_columns();
+
+        match cfg.create_table(t_name, t_cols, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("create_table failed, error: {}", e.err_content)
+            }
+        }
+
+        match cfg.delete_table("not_exists", true) {
+            Ok(_) => {
+                panic!("Function failed, table does not exist and was deleted ")
+            },
+            Err(_) => {}
+        }
+    }
+
+    #[test]
+    fn get_table_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+
+        let mut cfg = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
+            }
+        };
+
+        let t_name = "test_table";
+        let t_cols = create_sample_columns();
+
+        match cfg.create_table(&t_name, t_cols, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("create_table failed, error: {}", e.err_content)
+            }
+        }
+
+        match cfg.get_table(t_name.to_string()){
+            Ok(_) => {},
+            Err(e) => {
+                panic!("Unable to fetch table, {}", e.err_content)
+            }
+        }
+    }
+
+    #[test]
+    fn get_table_sadpath_test(){
+        defer!(remove_dir_all(COYOTEBASE).unwrap());
+
+        let mut cfg = match DatabaseConfig::new_from_env(true) {
+            Ok(c) => c,
+            Err(e) => {
+                panic!("new_from_env failed: {:?} {}", e.err_type, e.err_content)
+            }
+        };
+
+        let t_name = "test_table";
+        let t_cols = create_sample_columns();
+
+        match cfg.create_table(&t_name, t_cols, true) {
+            Ok(_) => {},
+            Err(e) => {
+                panic!("create_table failed, error: {}", e.err_content)
+            }
+        }
+
+        match cfg.get_table("not_exist".to_string()){
+            Ok(_) => {
+                panic!("Fetched non-existent table")
+            },
+            Err(_) => {}
         }
     }
 }

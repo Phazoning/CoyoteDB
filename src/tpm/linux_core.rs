@@ -71,6 +71,10 @@ impl LinuxTPM {
             }),
         }
     }
+
+    pub fn new_for_test() -> Self {
+        LinuxTPM { device: File::open("/dev/null").unwrap() }
+    }
 }
 
 pub struct TPM {
@@ -89,6 +93,12 @@ impl TPM {
             }
             Err(error) => return Err(error),
         }
+    }
+
+    pub fn new_for_test() -> Self {
+        let tpm_platform = LinuxTPM::new_for_test();
+
+        TPM {platform: Box::new(tpm_platform),}
     }
 
     fn execute(&mut self, buffer: Buffer, wait_time: WaitTimes) -> Result<Buffer, CustomError> {

@@ -2,7 +2,7 @@ use std::fs::{read, write, remove_dir_all, read_dir};
 use crate::errors::errors::{CustomError, ErrorType};
 use crate::sqlstructs::sqltypes::SqlTypes;
 use crate::sqlstructs::sqlrestrictions::SqlRestriction;
-use crate::cypto_engine::engine::CryptoEngine;
+use crate::crypto_engine::engine::CryptoEngine;
 use super::row::Row;
 
 pub struct Column {
@@ -23,9 +23,9 @@ impl Column{
     pub fn read_columns_from_file(path: String) -> Result<Vec<Column>, CustomError>{
         let mut columns: Vec<Column> = Vec::new();
 
-        let mut file = match read(format!("{}/{}", path, ".columns")) {
+        let mut file = match read(format!("{}/{}", path, ".columnFile")) {
             Ok(f) => {f}
-            Err(e) => {return Err(CustomError{err_type: ErrorType::FileError, err_content: e.to_string()})}
+            Err(e) => {return Err(CustomError{err_type: ErrorType::FileError, err_content: format!("Unable to read columns file {}: {}", path, e.to_string())})}
         };
 
         while file.len() > 0 {
@@ -90,7 +90,7 @@ impl Column{
         } 
 
         match write(file, byte_buffer) {
-            Ok(_) => Ok(()),
+            Ok(_) => {Ok(())},
             Err(e) => Err(CustomError{err_type: ErrorType::FileError, err_content: e.to_string()})
         }
     }

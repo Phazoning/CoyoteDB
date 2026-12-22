@@ -12,12 +12,14 @@ pub enum ErrorType {
     FolderError,
     EnvError,
     TableNotFoundError,
+    TableAlreadyExists,
     TableKeyNotfoundError,
+    TableKeyAlreadyExists,
     SQLTypeError,
     ParsingCryptoKeyError,
     IndexOutOfRange,
     TagNotAllowed,
-    NoConstraintsSetError
+    NoConstraintsSetError,
 }
 
 #[derive(Debug)]

@@ -71,6 +71,10 @@ impl WindowsTPM {
         self.context = local_context;
         Ok(())
     }
+    
+    pub fn new_for_test() -> Self {
+        WindowsTPM { context: std::ptr::null_mut() }
+    }
 }
 
 pub struct TPM {
@@ -88,6 +92,12 @@ impl TPM {
         let tpm_device = TPM { platform: platform };
 
         Ok(tpm_device)
+    }
+    
+    pub fn new_for_test() -> Self {
+        let platform = WindowsTPM::new_for_test();
+
+        Box::new(TPM { platform: platform })
     }
 
     fn execute(&mut self, buffer: Buffer) -> Result<Buffer, CustomError> {

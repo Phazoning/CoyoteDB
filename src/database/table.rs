@@ -1,7 +1,7 @@
 use std::fs::{remove_dir_all, read_dir};
 use crate::errors::errors::{CustomError, ErrorType};
 use crate::sqlstructs::sqlrestrictions::SqlRestriction;
-use crate::cypto_engine::engine::CryptoEngine;
+use crate::crypto_engine::engine::CryptoEngine;
 use super::structs::{SetField, Column, ConstraintType};
 use super::row::Row;
 

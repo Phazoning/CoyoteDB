@@ -9,7 +9,7 @@ pub struct DatabaseEngine {
 
 impl DatabaseEngine {
     pub fn new_from_env() -> Result<Self, CustomError>{
-        let config = match DatabaseConfig::new_from_env() {
+        let config = match DatabaseConfig::new_from_env(false) {
             Ok(c) => {c}
             Err(e) => {
                 return Err(e)

@@ -1,6 +1,6 @@
 use super::structs::Column;
 use crate::errors::errors::{CustomError, ErrorType};
-use crate::cypto_engine::engine::CryptoEngine;
+use crate::crypto_engine::engine::CryptoEngine;
 use std::fs::{OpenOptions, read, remove_file, write};
 use std::path::{PathBuf, Path};
 use rand::distr::{Alphanumeric, SampleString};
@@ -327,7 +327,7 @@ mod test {
     use crate::database::structs::{Column, ConstraintType};
     use crate::sqlstructs::sqltypes::SqlTypes;
     use std::fs::{create_dir, remove_dir, remove_dir_all, remove_file};
-    use crate::cypto_engine::engine::CryptoEngine;
+    use crate::crypto_engine::engine::CryptoEngine;
 
     const SAMPLEROW: &'static str = "/tmp/0.row";
 
